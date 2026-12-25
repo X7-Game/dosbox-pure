@@ -1,3 +1,37 @@
+DOSBox Pure, X7 Game's fork
+===========================
+
+The DOS core of [X7 Game](https://github.com/MarsInsanity/X7Game), a firmware
+for the R36SX handheld (MIPS 74Kc at 900 MHz, one core). It is
+[libretro/dosbox-pure](https://github.com/libretro/dosbox-pure) at `e39497e`,
+changed for a slow CPU and a console without sticks. Every change is a commit of
+its own that says why.
+
+## What is different
+
+* **Speed:** a game with its year in the file name, such as "(1990)", slows down
+  to what the CPU can keep up with, so the sound stays whole. That starts with
+  1984 now, not 1995. A picture that did not change is not converted again, and
+  the start menu is drawn only when it changes. Commander Keen 1 and 4 and
+  Wolfenstein 3D run at full speed on the R36SX.
+* **Buttons:** 727 of the built-in layouts walked with the left stick only. The
+  D-pad does it now, and what was on it is on the action wheel (hold L). In the
+  menus A confirms and B goes back.
+* **Save states** loaded in the start menu bring their program back first.
+* **Leaving a game** no longer hangs or crashes now and then.
+
+## Building
+
+    make platform=unix CC=mipsel-linux-gcc CXX=mipsel-linux-g++ \
+        MAKE_CPUFLAGS="-DDISABLE_DYNAREC=1"
+
+makes `dosbox_pure_libretro.so`. `DISABLE_DYNAREC` is for MIPS only: the
+recompiler is not ready for this CPU yet, so DOS runs in the interpreter.
+
+The licence is GPL-2.0 or later, as before. The original's readme follows.
+
+------------------------------------------------------------------------------
+
 # DOSBox Pure
 
 DOSBox Pure is a fork of [DOSBox](https://www.dosbox.com/), an emulator for DOS games,
