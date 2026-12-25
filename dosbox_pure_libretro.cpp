@@ -629,6 +629,9 @@ static inline Bit32s DBP_CyclesForYear(int year, int year_max = 0x7FFFFFF)
 		Cycles1982to1999[year - 1982]))); // Matching speed for year
 }
 
+// From this year on the speed of the time is more than a slow handheld can do
+enum { DBP_THROTTLE_YEAR = 1984 };
+
 static void DBP_SetCyclesByYear(int year, int year_max)
 {
 	DBP_ASSERT(year > 1970);
@@ -644,7 +647,7 @@ void DBP_SetRealModeCycles()
 	DBP_SetCyclesByYear(year, 1996);
 
 	// When auto switching to a high-speed CPU, enable auto adjust so low spec hardware is allowed to throttle down
-	if (year >= 1995)
+	if (year >= DBP_THROTTLE_YEAR)
 		CPU_CycleAutoAdjust = true;
 }
 
@@ -1785,10 +1788,10 @@ static bool GFX_AdvanceFrame(bool force_skip, bool force_no_auto_adjust)
 
 			Bit32s limit = 4000000;
 			if (CPU_CycleLimit > 0) limit = CPU_CycleLimit;
-			else if (!cpu.pmode && dbp_content_year >= 1995) limit = DBP_CyclesForYear(dbp_content_year, 1996); // enforce max from DBP_SetRealModeCycles
+			else if (!cpu.pmode && dbp_content_year >= (CPU_AutoDetermineMode & CPU_AUTODETERMINE_CYCLES ? DBP_THROTTLE_YEAR : 1995)) limit = DBP_CyclesForYear(dbp_content_year, 1996); // enforce max from DBP_SetRealModeCycles
 			if (limit > (Bit64s)recentEmulator * 280) limit = (Bit32s)(recentEmulator * 280);
 			if (CPU_CycleMax > limit) CPU_CycleMax = limit;
-			if (CPU_CycleMax < (cpu.pmode ? 10000 : 1000)) CPU_CycleMax = (cpu.pmode ? 10000 : 1000);
+			if (CPU_CycleMax < (cpu.pmode ? 3000 : 1000)) CPU_CycleMax = (cpu.pmode ? 3000 : 1000);
 		}
 
 		//log_cb(RETRO_LOG_INFO, "[DBPTIMERS%4d] - EMU: %5d - FE: %5d - TARGET: %5d - EffectiveCycles: %6d - Limit: %6d|%6d - CycleMax: %6d - Scale: %5d\n",
