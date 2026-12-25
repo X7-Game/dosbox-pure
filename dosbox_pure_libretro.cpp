@@ -76,6 +76,7 @@ static Bit16s dbp_content_year, dbp_forcefps;
 
 // DOSBOX AUDIO/VIDEO
 static Bit8u buffer_active, dbp_overscan;
+static Bit32u dbp_pictures; // how many were drawn
 static bool dbp_doublescan, dbp_padding;
 static struct DBP_Buffer { Bit32u *video, width, height, cap, pad_x, pad_y, border_color; float ratio; } dbp_buffers[3];
 #ifndef DBP_STANDALONE
@@ -1545,6 +1546,20 @@ bool GFX_StartUpdate(Bit8u*& pixels, Bitu& pitch)
 	return true;
 }
 
+// Whether the picture shown last can stay, or lend its first rows to the next one
+bool GFX_PictureStays()
+{
+	const DBP_Buffer& buf = dbp_buffers[buffer_active];
+	return (dbp_state == DBPSTATE_RUNNING && buf.video && buf.width == render.src.width && buf.height == render.src.height
+		&& !dbp_overscan && !dbp_padding && !(dbp_doublescan && (render.src.dblw || render.src.dblh))
+		&& !voodoo_is_active() && !(dbp_intercept_next && dbp_intercept_next->usegfx()));
+}
+
+void GFX_KeepRows(Bit8u* pixels, Bitu rows)
+{
+	memcpy(pixels, dbp_buffers[buffer_active].video, rows * render.src.width * 4);
+}
+
 void GFX_EndUpdate(const Bit16u *changedLines)
 {
 	if (!changedLines) return;
@@ -1602,6 +1617,7 @@ void GFX_EndUpdate(const Bit16u *changedLines)
 		dbp_intercept_next->gfx(buf);
 		#endif
 		buf.border_color = 0xDEADBEEF; // force redraw
+		RENDER_DrawNextPicture();
 	}
 
 	#ifndef DBP_ENABLE_FPS_COUNTERS
@@ -1613,7 +1629,13 @@ void GFX_EndUpdate(const Bit16u *changedLines)
 		if (diff) { DBP_FPSCOUNT(dbp_fpscount_gfxend) dbp_perf_uniquedraw++; }
 	}
 	buffer_active = (buffer_active + 1) % 3;
+	dbp_pictures++;
+	GFX_SamePicture();
+}
 
+// The end of a frame, also of one that looks like the last
+void GFX_SamePicture()
+{
 	// frameskip is best to be modified in this function (otherwise it can be off by one)
 	dbp_framecount += 1 + render.frameskip.max;
 	render.frameskip.max = DBP_NeedFrameSkip(true);
@@ -1958,6 +1980,8 @@ void DBP_ShowSlowLoading()
 
 	// Force screen refresh without advancing the emulation (call GFX_StartUpdate to make sure buf is allocated)
 	dbp_framecount++;
+	dbp_pictures++;
+	RENDER_DrawNextPicture();
 	buffer_active = (buffer_active + (3-1)) % 3; // go back
 	Bit8u* pixels; Bitu pitch; GFX_StartUpdate(pixels, pitch);
 	buffer_active = (buffer_active + 1) % 3; // advance again
@@ -2476,6 +2500,7 @@ static bool check_variables()
 		DBP_Option::Apply(sec_render, "hercules_palette", (herc_mode == 'a' ? "1" : (herc_mode == 'g' ? "2" : "0")), false, false, herc_changed);
 	}
 
+	RENDER_DrawNextPicture(); // the options below change it
 	const char* dbp_aspectratio = DBP_Option::Get(DBP_Option::aspect_correction);
 	DBP_Option::Apply(sec_render, "aspect", (dbp_aspectratio[0] == 'f' ? "false" : "true"));
 	dbp_padding = (dbp_aspectratio[0] == 'p');
@@ -3666,6 +3691,7 @@ void retro_run(void)
 	// Read buffer_active before waking up emulation thread
 	const DBP_Buffer& buf = dbp_buffers[buffer_active];
 	Bit32u view_width = buf.width, view_height = buf.height;
+	const Bit32u picture = dbp_pictures;
 
 	if (dbp_opengl_draw && voodoo_ogl_mainthread()) { view_width *= voodoo_ogl_scale; view_height *= voodoo_ogl_scale; }
 
@@ -3734,12 +3760,14 @@ void retro_run(void)
 	}
 
 	// submit video
-	if (skip_emulate)
+	static Bit32u last_picture;
+	if (skip_emulate || (picture == last_picture && !dbp_opengl_draw))
 		video_cb(NULL, view_width, view_height, view_width * 4);
 	else if (dbp_opengl_draw)
 		dbp_opengl_draw(buf);
 	else
 		video_cb(buf.video, view_width, view_height, view_width * 4);
+	if (!skip_emulate) last_picture = picture;
 
 	#ifdef DBP_STANDALONE
 	if (dbp_intercept && dbp_osdbuf[&buf - dbp_buffers].video)

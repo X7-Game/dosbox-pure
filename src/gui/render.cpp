@@ -151,6 +151,47 @@ static void RENDER_ClearCacheHandler(const void * src) {
 }
 #endif
 
+#ifndef C_DBP_ENABLE_SCALERCACHE
+/* A sum of each line of the picture shown last. As long as the lines of the
+ * next one have the same sums nothing is drawn, and if none differs that
+ * picture simply stays: many games and all of DOS itself show the same one
+ * most of the time. */
+static Bit32u line_sums[SCALER_MAXHEIGHT];
+static bool line_sums_known;
+
+void RENDER_DrawNextPicture() { line_sums_known = false; }
+
+static Bit32u RENDER_LineSum(const void * s) {
+	/* A line can come straight from the video memory, at any address */
+	struct GCC_ATTRIBUTE(packed) Word { Bit32u v; };
+	const Word *w = (const Word*)s, *end = (const Word*)((const Bit8u*)s + render.src.start * sizeof(Bitu));
+	Bit32u sum = 0;
+	for (; w != end; w++)
+		sum = (sum ^ w->v) * 0x9E3779B1u;
+	return sum;
+}
+
+static void RENDER_NewLineHandler(const void * s) {
+	line_sums[render.scale.inLine++] = RENDER_LineSum(s);
+	render.scale.lineHandler(s);
+}
+
+static void RENDER_SameLineHandler(const void * s) {
+	if (RENDER_LineSum(s) == line_sums[render.scale.inLine]) {
+		render.scale.inLine++;
+		return;
+	}
+	if (!GFX_StartUpdate( render.scale.outWrite, render.scale.outPitch )) {
+		RENDER_DrawLine = RENDER_EmptyLineHandler;
+		return;
+	}
+	GFX_KeepRows(render.scale.outWrite, render.scale.inLine);
+	render.scale.outWrite += render.scale.outPitch * render.scale.inLine;
+	RENDER_DrawLine = RENDER_NewLineHandler;
+	RENDER_NewLineHandler(s);
+}
+#endif
+
 bool RENDER_StartUpdate(void) {
 	if (GCC_UNLIKELY(render.updating))
 		return false;
@@ -172,9 +213,13 @@ bool RENDER_StartUpdate(void) {
 	render.scale.outWrite = 0;
 	render.scale.outPitch = 0;
 #ifndef C_DBP_ENABLE_SCALERCACHE
-	if (GCC_UNLIKELY(!GFX_StartUpdate( render.scale.outWrite, render.scale.outPitch )))
-		return false;
-	RENDER_DrawLine = render.scale.lineHandler;
+	if (line_sums_known && !render.pal.changed && GFX_PictureStays()) {
+		RENDER_DrawLine = RENDER_SameLineHandler;
+	} else {
+		if (GCC_UNLIKELY(!GFX_StartUpdate( render.scale.outWrite, render.scale.outPitch )))
+			return false;
+		RENDER_DrawLine = RENDER_NewLineHandler;
+	}
 #else
 	Scaler_ChangedLines[0] = 0;
 	Scaler_ChangedLineIndex = 0;
@@ -228,6 +273,13 @@ extern Bitu PIC_Ticks;
 void RENDER_EndUpdate( bool abort ) {
 	if (GCC_UNLIKELY(!render.updating))
 		return;
+#ifndef C_DBP_ENABLE_SCALERCACHE
+	if (RENDER_DrawLine == RENDER_SameLineHandler) {
+		if (!abort) GFX_SamePicture();
+	} else {
+		line_sums_known = (render.scale.outWrite && !abort);
+	}
+#endif
 	RENDER_DrawLine = RENDER_EmptyLineHandler;
 #ifdef C_DBP_ENABLE_CAPTURE
 	if (GCC_UNLIKELY(CaptureState & (CAPTURE_IMAGE|CAPTURE_VIDEO))) {
@@ -564,6 +616,7 @@ forcenormal:
 	RENDER_DrawLine = RENDER_FinishLineHandler;
 #else
 	RENDER_DrawLine = RENDER_EmptyLineHandler;
+	line_sums_known = false;
 #endif
 	render.scale.outWrite = 0;
 #ifdef C_DBP_ENABLE_SCALERCACHE
@@ -870,5 +923,11 @@ void DBPSerialize_Render(DBPArchive& ar)
 		{
 			RENDER_Reset();
 		}
+#ifndef C_DBP_ENABLE_SCALERCACHE
+		/* The rest of this frame is not drawn, the next one whole */
+		RENDER_DrawLine = RENDER_EmptyLineHandler;
+		render.scale.outWrite = 0;
+		line_sums_known = false;
+#endif
 	}
 }
