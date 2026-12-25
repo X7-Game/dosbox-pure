@@ -311,6 +311,12 @@ struct DBP_Run
 	static struct Autoinput { std::string str; const char* ptr = NULL; } autoinput;
 	static struct Patch { int enabled_variant = 0; bool show_variants = false, show_default = false; } patch;
 
+	// What runs now goes behind each state. A state loaded in the start menu waits here until its game runs.
+	struct StateGame { enum { MAGIC = 0x47375844 }; Bit32u magic; Bit32s info; Bit8u mode; char exec[263]; };
+	static StateGame game;
+	static struct Resume { std::vector<Bit8u> state; StateGame game; bool start = false; int frames = 0; Bit32u since = 0; } resume;
+	static void ForgetResume() { std::vector<Bit8u>().swap(resume.state); resume.start = false; }
+
 	static bool Run(EMode mode, int info, std::string& str, bool from_osd = false)
 	{
 		DBP_ASSERT(from_osd || mode != RUN_VARIANT); // only the OSD can switch the variant
@@ -362,6 +368,15 @@ struct DBP_Run
 		// if a booted OS does a bios reboot, auto reboot that OS from now on
 		if (mode == RUN_EXEC || mode == RUN_COMMANDLINE)
 			startup.mode = RUN_NONE;
+
+		game = StateGame();
+		if ((mode == RUN_EXEC && startup.exec.size() < sizeof(game.exec)) || mode == RUN_BOOTIMG)
+		{
+			game.magic = StateGame::MAGIC;
+			game.mode = mode;
+			game.info = info;
+			if (mode == RUN_EXEC) memcpy(game.exec, startup.exec.c_str(), startup.exec.size());
+		}
 
 		if (mode == RUN_EXEC)
 			Exec(startup.exec);
@@ -894,3 +909,5 @@ DBP_Run::Startup DBP_Run::startup;
 DBP_Run::Autoinput DBP_Run::autoinput;
 DBP_Run::Autoboot DBP_Run::autoboot;
 DBP_Run::Patch DBP_Run::patch;
+DBP_Run::StateGame DBP_Run::game;
+DBP_Run::Resume DBP_Run::resume;

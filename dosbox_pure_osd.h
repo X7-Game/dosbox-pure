@@ -2335,7 +2335,7 @@ static void DBP_PureMenuProgram(Program** make)
 			pressedAnyKey = false;
 			DBP_KEYBOARD_ReleaseKeys(); // any unintercepted CALLBACK_* can set a key down
 			StartIntercept();
-			while (!pressedAnyKey && !first_shell->exit)
+			while (!pressedAnyKey && !first_shell->exit && !DBP_Run::resume.start)
 			{
 				CALLBACK_Idle();
 				if (msgType == 1 && (DBP_GetTicks() - opentime) > ((Bit32u)dbp_menu_time * 1000)) first_shell->exit = true;
