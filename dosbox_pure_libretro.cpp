@@ -591,8 +591,12 @@ static void DBP_ThreadControl(DBP_ThreadCtlMode m)
 		case TCM_SHUTDOWN:
 			if (dbp_frame_pending)
 			{
-				dbp_pause_events = true;
-				semDidPause.Wait();
+				// Already paused in the middle of a frame if retro_serialize_size was the last call: that wait is over
+				if (!dbp_pause_events)
+				{
+					dbp_pause_events = true;
+					semDidPause.Wait();
+				}
 				dbp_pause_events = dbp_frame_pending = false;
 			}
 			if (dbp_state == DBPSTATE_EXITED) return;
