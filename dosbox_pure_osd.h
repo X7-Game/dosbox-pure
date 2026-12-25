@@ -121,6 +121,7 @@ struct DBP_BufferDrawing : DBP_Buffer
 	void AlphaBlendFillRect(int x, int y, int w, int h, Bit32u col)
 	{
 		AlphaBlendPrep a((((col >> 24) ? (col >> 24) : dbp_alphablend_base) << 24) | (col & 0xFFFFFF));
+		if (!a.na) { col = 0; AlphaBlend(&col, a); FillRect(x, y, w, h, col); return; } // nothing shines through
 		for (Bit32u *py = video + width * y + x; h--; py += width)
 			for (Bit32u *p = py, *pEnd = p + w; p != pEnd; p++)
 				AlphaBlend(p, a);
@@ -2158,9 +2159,22 @@ struct DBP_OnScreenDisplay : DBP_MenuInterceptor
 	union { DBP_PureMenuState* main; DBP_OnScreenKeyboardState* osk; DBP_MapperMenuState* mapper; DBP_SettingsMenuState* settings; void* _all; } ptr;
 	#endif
 	DBP_MenuMouse mouse;
+	Bit32u drawn_ticks;
+	Bit8u redraw;
+
+	virtual bool still() override
+	{
+		// The start menu hides the whole screen and changes when something is pressed; anything else in it can wait a moment.
+		// Below a menu opened during a game the game goes on: 16 pictures a second do for that.
+		if (redraw || (DBP_GetTicks() - drawn_ticks) >= (DBP_FullscreenOSD ? 250 : 60)) return false;
+		if (mode == DBPOSD_OSK) return (!mouse.kx && !mouse.ky && !mouse.jx1 && !mouse.jy1 && !mouse.jx2 && !mouse.jy2);
+		const DBP_MenuState* menu = (mode == DBPOSD_MAIN ? static_cast<DBP_MenuState*>(ptr.main) : (mode == DBPOSD_MAPPER ? static_cast<DBP_MenuState*>(ptr.mapper) : NULL));
+		return (menu && menu->held_event == _DBPET_MAX);
+	}
 
 	void SetMode(DBP_OSDMode in_mode, DBP_PureMenuState* in_main = NULL)
 	{
+		redraw = 2;
 		switch (mode)
 		{
 			case DBPOSD_MAIN:     delete ptr.main; break;
@@ -2198,6 +2212,8 @@ struct DBP_OnScreenDisplay : DBP_MenuInterceptor
 		DBP_BufferDrawing& buf = static_cast<DBP_BufferDrawing&>(_buf);
 		int w = buf.width, h = buf.height, lh = (h >= 400 ? 14 : 8), ftr = lh+20;
 		bool isOSK = (mode == DBPOSD_OSK);
+		if (redraw) redraw--;
+		drawn_ticks = DBP_GetTicks();
 		bool mouseMoved = mouse.Update(buf, isOSK);
 
 		if (dbp_map_osd != 'o' || !dbp_game_running)
@@ -2242,6 +2258,7 @@ struct DBP_OnScreenDisplay : DBP_MenuInterceptor
 
 	virtual bool evnt(DBP_Event_Type type, int val, int val2) override
 	{
+		redraw = 2; // what the first drawing does to the menu shows in the second
 		mouse.Input(type, val, val2, (mode == DBPOSD_OSK));
 		switch (mode)
 		{

@@ -77,6 +77,7 @@ static Bit16s dbp_content_year, dbp_forcefps;
 // DOSBOX AUDIO/VIDEO
 static Bit8u buffer_active, dbp_overscan;
 static Bit32u dbp_pictures; // how many were drawn
+static struct DBP_Interceptor* dbp_picture_osd; // what was drawn on top of the last one
 static bool dbp_doublescan, dbp_padding;
 static struct DBP_Buffer { Bit32u *video, width, height, cap, pad_x, pad_y, border_color; float ratio; } dbp_buffers[3];
 #ifndef DBP_STANDALONE
@@ -211,6 +212,7 @@ struct DBP_Interceptor
 	virtual void close() = 0;
 	virtual bool evnt(DBP_Event_Type type, int val, int val2) { return false; }
 	virtual bool usegfx() { return true; }
+	virtual bool still() { return false; } // can stay as it was drawn last for now, with what is below it
 };
 static DBP_Interceptor *dbp_intercept, *dbp_intercept_next;
 static void DBP_SetIntercept(DBP_Interceptor* intercept) { if (!dbp_intercept) dbp_intercept = intercept; dbp_intercept_next = intercept; }
@@ -1550,9 +1552,10 @@ bool GFX_StartUpdate(Bit8u*& pixels, Bitu& pitch)
 bool GFX_PictureStays()
 {
 	const DBP_Buffer& buf = dbp_buffers[buffer_active];
+	DBP_Interceptor* osd = (dbp_intercept_next && dbp_intercept_next->usegfx() ? dbp_intercept_next : NULL);
 	return (dbp_state == DBPSTATE_RUNNING && buf.video && buf.width == render.src.width && buf.height == render.src.height
 		&& !dbp_overscan && !dbp_padding && !(dbp_doublescan && (render.src.dblw || render.src.dblh))
-		&& !voodoo_is_active() && !(dbp_intercept_next && dbp_intercept_next->usegfx()));
+		&& !voodoo_is_active() && osd == dbp_picture_osd && !(osd && !osd->still()));
 }
 
 void GFX_KeepRows(Bit8u* pixels, Bitu rows)
@@ -1604,7 +1607,10 @@ void GFX_EndUpdate(const Bit16u *changedLines)
 		}
 	}
 
-	if (dbp_intercept_next && dbp_intercept_next->usegfx())
+	DBP_Interceptor* osd = (dbp_intercept_next && dbp_intercept_next->usegfx() ? dbp_intercept_next : NULL);
+	if (osd != dbp_picture_osd) RENDER_DrawNextPicture(); // rows kept from the last picture have the old one on them
+	dbp_picture_osd = osd;
+	if (osd)
 	{
 		#ifdef DBP_STANDALONE
 		DBP_Buffer& osdbf = dbp_osdbuf[(buffer_active + 1) % 3];
@@ -1617,7 +1623,6 @@ void GFX_EndUpdate(const Bit16u *changedLines)
 		dbp_intercept_next->gfx(buf);
 		#endif
 		buf.border_color = 0xDEADBEEF; // force redraw
-		RENDER_DrawNextPicture();
 	}
 
 	#ifndef DBP_ENABLE_FPS_COUNTERS
