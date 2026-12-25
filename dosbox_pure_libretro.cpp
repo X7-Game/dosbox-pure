@@ -2671,6 +2671,7 @@ static void init_dosbox_parse_drives()
 
 			dbp_auto_mapping = buf + map_offset;
 			dbp_auto_mapping_names = (char*)buf + mappings_bk.mappings_action_offset;
+			dbp_auto_mapping = DBP_PadMapping::WithoutSticks(dbp_auto_mapping, dbp_auto_mapping_names);
 
 			if (dbp_auto_mapping_mode == 'n' && !dbp_custom_mapping.size()) //notify
 				retro_notify(0, RETRO_LOG_INFO, "Detected Automatic GamePad mappings for %s", static_title.c_str());
