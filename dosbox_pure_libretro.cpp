@@ -66,6 +66,7 @@ static Bit8u dbp_alphablend_base;
 static float dbp_auto_target, dbp_last_fastforward;
 static Bit32u dbp_lastmenuticks, dbp_framecount, dbp_emu_waiting, dbp_paused_work;
 static Semaphore semDoContinue, semDidPause;
+static Thread::Handle dbp_thread;
 static retro_throttle_state dbp_throttle;
 static std::string dbp_crash_message;
 static std::string dbp_content_path;
@@ -1276,6 +1277,7 @@ static void DBP_Shutdown()
 	// to be called on the main thread
 	if (dbp_state == DBPSTATE_SHUTDOWN || dbp_state == DBPSTATE_BOOT) return;
 	DBP_ThreadControl(TCM_SHUTDOWN);
+	Thread::Join(dbp_thread); // its last steps are code of this library, too, which may be gone soon
 	if (!dbp_crash_message.empty())
 	{
 		retro_notify(0, RETRO_LOG_ERROR, "DOS crashed: %s", dbp_crash_message.c_str());
@@ -2921,7 +2923,7 @@ static void init_dosbox(bool forcemenu = false, bool reinit = false, const std::
 	// Start DOSBox thread
 	dbp_frame_pending = true;
 	dbp_state = DBPSTATE_FIRST_FRAME;
-	Thread::StartDetached(Local::ThreadDOSBox);
+	dbp_thread = Thread::Start(Local::ThreadDOSBox);
 }
 
 // This is called on the main thread
