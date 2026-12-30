@@ -1436,6 +1436,15 @@ void PAGING_UnlinkPages(Bitu lin_page,Bitu pages) {
 
 void PAGING_MapPage(Bitu lin_page,Bitu phys_page) {
 	//LOG_MSG("[%8u] [@%8d] [MAPPAGE] Page: %x - Phys: %x", logcnt++, CPU_Cycles, lin_page, phys_page);
+	/* The simple core fetches instructions through MemBase directly, which
+	   is only right while every page keeps its identity mapping. Any real
+	   remap (EMS page frame, A20, ...) switches back to the normal core,
+	   like PAGING_Enable already does for paging. */
+	if (GCC_UNLIKELY(cpudecoder==CPU_Core_Simple_Run) && lin_page<LINK_START && paging.firstmb[lin_page]!=phys_page) {
+		cpudecoder=CPU_Core_Normal_Run;
+		CPU_CycleLeft+=CPU_Cycles;
+		CPU_Cycles=0;
+	}
 	if (lin_page<LINK_START) {
 		paging.firstmb[lin_page]=phys_page;
 		paging.tlb.read[lin_page]=0;

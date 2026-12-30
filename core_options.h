@@ -935,7 +935,7 @@ static retro_core_option_v2_definition option_defs[DBP_Option::_OPTIONS_TOTAL] =
 		#if defined(C_DYNAMIC_X86) || defined(C_DYNREC)
 		"auto"
 		#else
-		"normal"
+		"simple"
 		#endif
 	},
 	{
