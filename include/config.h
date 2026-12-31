@@ -126,7 +126,9 @@ void GFX_ShowMsg(char const* format,...);
 #define C_TARGETCPU X86
 #elif defined(__mips__) && defined(__MIPSEL__)
 #define C_DYNREC 1
-#define C_UNALIGNED_MEMORY 1
+/* no C_UNALIGNED_MEMORY: this CPU traps on unaligned loads and stores,
+   so mem.h stays byte-wise, vga_draw keeps its alignment guards and
+   dyn_cache uses its no-unaligned-memory paths */
 #define C_TARGETCPU MIPSEL
 #elif defined(__powerpc) || defined(__powerpc__) || defined(__powerpc64__) || defined(__POWERPC__) || defined(__ppc__) || defined(__PPC__) || defined(_ARCH_PPC)
 // DYNREC crashes on WiiU so this is disabled for now

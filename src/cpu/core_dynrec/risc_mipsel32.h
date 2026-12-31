@@ -387,8 +387,10 @@ static void INLINE gen_call_function_raw(void * func) {
 	if (((Bit32u)cache.pos ^ (Bit32u)func) & 0xf0000000) LOG_MSG("jump overflow\n");
 #endif
 	temp1_valid = false;
-	cache_addd(0x0c000000+(((Bit32u)func>>2)&0x3ffffff));		// jal func
-	DELAY;
+	cache_addd(0x3c190000 | (((Bit32u)func >> 16) & 0xffff));	// lui $t9, hi(func)
+	cache_addd(0x37390000 | ((Bit32u)func & 0xffff));		// ori $t9, $t9, lo(func)
+	cache_addd(0x0320f809);					// jalr $t9
+	cache_addd(0);						// nop (delay slot)
 }
 
 // generate a call to a function with paramcount parameters
@@ -548,19 +550,19 @@ static void INLINE gen_fill_branch_long(const Bit8u* data) {
 
 static void gen_run_code(void) {
 	temp1_valid = false;
-	cache_addd(0x27bdfff0);			// addiu $sp, $sp, -16
-	cache_addd(0xafb00004);			// sw $s0, 4($sp)
+	cache_addd(0x27bdffe0);			// addiu $sp, $sp, -32
+	cache_addd(0xafb00014);			// sw $s0, 20($sp)
 	cache_addd(0x00800008);			// jr $a0
-	cache_addd(0xafbf0000);			// sw $ra, 0($sp)
+	cache_addd(0xafbf0010);			// sw $ra, 16($sp)
 }
 
 // return from a function
 static void gen_return_function(void) {
 	temp1_valid = false;
-	cache_addd(0x8fbf0000);			// lw $ra, 0($sp)
-	cache_addd(0x8fb00004);			// lw $s0, 4($sp)
+	cache_addd(0x8fbf0010);			// lw $ra, 16($sp)
+	cache_addd(0x8fb00014);			// lw $s0, 20($sp)
 	cache_addd(0x03e00008);			// jr $ra
-	cache_addd(0x27bd0010);			// addiu $sp, $sp, 16
+	cache_addd(0x27bd0020);			// addiu $sp, $sp, 32
 }
 
 #ifdef DRC_FLAGS_INVALIDATION
@@ -573,27 +575,27 @@ static void gen_fill_function_ptr(const Bit8u * pos,void* fct_ptr,Bitu flags_typ
 		case t_ADDb:
 		case t_ADDw:
 		case t_ADDd:
-			cache_addd(0x00851021,pos);					// addu $v0, $a0, $a1
+			cache_addd(0x00851021,pos); cache_addd(0,pos+4); cache_addd(0,pos+8); cache_addd(0,pos+12);					// addu $v0, $a0, $a1
 			break;
 		case t_ORb:
 		case t_ORw:
 		case t_ORd:
-			cache_addd(0x00851025,pos);					// or $v0, $a0, $a1
+			cache_addd(0x00851025,pos); cache_addd(0,pos+4); cache_addd(0,pos+8); cache_addd(0,pos+12);					// or $v0, $a0, $a1
 			break;
 		case t_ANDb:
 		case t_ANDw:
 		case t_ANDd:
-			cache_addd(0x00851024,pos);					// and $v0, $a0, $a1
+			cache_addd(0x00851024,pos); cache_addd(0,pos+4); cache_addd(0,pos+8); cache_addd(0,pos+12);					// and $v0, $a0, $a1
 			break;
 		case t_SUBb:
 		case t_SUBw:
 		case t_SUBd:
-			cache_addd(0x00851023,pos);					// subu $v0, $a0, $a1
+			cache_addd(0x00851023,pos); cache_addd(0,pos+4); cache_addd(0,pos+8); cache_addd(0,pos+12);					// subu $v0, $a0, $a1
 			break;
 		case t_XORb:
 		case t_XORw:
 		case t_XORd:
-			cache_addd(0x00851026,pos);					// xor $v0, $a0, $a1
+			cache_addd(0x00851026,pos); cache_addd(0,pos+4); cache_addd(0,pos+8); cache_addd(0,pos+12);					// xor $v0, $a0, $a1
 			break;
 		case t_CMPb:
 		case t_CMPw:
@@ -601,47 +603,57 @@ static void gen_fill_function_ptr(const Bit8u * pos,void* fct_ptr,Bitu flags_typ
 		case t_TESTb:
 		case t_TESTw:
 		case t_TESTd:
-			cache_addd(0,pos);							// nop
+			cache_addd(0,pos); cache_addd(0,pos+4); cache_addd(0,pos+8); cache_addd(0,pos+12);							// nop
 			break;
 		case t_INCb:
 		case t_INCw:
 		case t_INCd:
-			cache_addd(0x24820001,pos);					// addiu $v0, $a0, 1
+			cache_addd(0x24820001,pos); cache_addd(0,pos+4); cache_addd(0,pos+8); cache_addd(0,pos+12);					// addiu $v0, $a0, 1
 			break;
 		case t_DECb:
 		case t_DECw:
 		case t_DECd:
-			cache_addd(0x2482ffff,pos);					// addiu $v0, $a0, -1
+			cache_addd(0x2482ffff,pos); cache_addd(0,pos+4); cache_addd(0,pos+8); cache_addd(0,pos+12);					// addiu $v0, $a0, -1
 			break;
 		case t_SHLb:
 		case t_SHLw:
 		case t_SHLd:
-			cache_addd(0x00a41004,pos);					// sllv $v0, $a0, $a1
+			cache_addd(0x00a41004,pos); cache_addd(0,pos+4); cache_addd(0,pos+8); cache_addd(0,pos+12);					// sllv $v0, $a0, $a1
 			break;
 		case t_SHRb:
 		case t_SHRw:
 		case t_SHRd:
-			cache_addd(0x00a41006,pos);					// srlv $v0, $a0, $a1
+			cache_addd(0x00a41006,pos); cache_addd(0,pos+4); cache_addd(0,pos+8); cache_addd(0,pos+12);					// srlv $v0, $a0, $a1
 			break;
 		case t_SARd:
-			cache_addd(0x00a41007,pos);					// srav $v0, $a0, $a1
+			cache_addd(0x00a41007,pos); cache_addd(0,pos+4); cache_addd(0,pos+8); cache_addd(0,pos+12);					// srav $v0, $a0, $a1
 			break;
 #if (_MIPS_ARCH_MIPS32R2) || defined(PSP)
 		case t_RORd:
-			cache_addd(0x00a41046,pos);					// rotr $v0, $a0, $a1
+			cache_addd(0x00a41046,pos); cache_addd(0,pos+4); cache_addd(0,pos+8); cache_addd(0,pos+12);					// rotr $v0, $a0, $a1
 			break;
 #endif
 		case t_NEGb:
 		case t_NEGw:
 		case t_NEGd:
-			cache_addd(0x00041023,pos);					// subu $v0, $0, $a0
+			cache_addd(0x00041023,pos); cache_addd(0,pos+4); cache_addd(0,pos+8); cache_addd(0,pos+12);					// subu $v0, $0, $a0
 			break;
 		default:
-			cache_addd(0x0c000000+(((Bit32u)fct_ptr)>>2)&0x3ffffff,pos);		// jal simple_func
+			{	Bit32u f = (Bit32u)fct_ptr;
+				cache_addd(0x3c190000 | ((f >> 16) & 0xffff), pos);	// lui $t9, hi(f)
+				cache_addd(0x37390000 | (f & 0xffff), pos + 4);	// ori $t9, $t9, lo(f)
+				cache_addd(0x0320f809, pos + 8);			// jalr $t9
+				cache_addd(0, pos + 12);				// nop (delay slot)
+			}
 			break;
 	}
 #else
-	cache_addd(0x0c000000+(((Bit32u)fct_ptr)>>2)&0x3ffffff,pos);	// jal simple_func
+	{	Bit32u f = (Bit32u)fct_ptr;
+		cache_addd(0x3c190000 | ((f >> 16) & 0xffff), pos);	// lui $t9, hi(f)
+		cache_addd(0x37390000 | (f & 0xffff), pos + 4);	// ori $t9, $t9, lo(f)
+		cache_addd(0x0320f809, pos + 8);			// jalr $t9
+		cache_addd(0, pos + 12);				// nop (delay slot)
+	}
 #endif
 }
 #endif
@@ -655,6 +667,11 @@ static void cache_block_closing(const Bit8u* block_start,Bitu block_size) {
 		__builtin_allegrex_cache(0x1a, inval_start);
 		__builtin_allegrex_cache(0x08, inval_start);
 	}
+#else
+	// 74K has non-coherent I/D caches: code written through the d-cache is
+	// invisible to instruction fetch until flushed. glibc _flush_cache (via
+	// __builtin___clear_cache) runs the synci loop with the right line size.
+	__builtin___clear_cache((char*)block_start,(char*)block_start+block_size);
 #endif
 }
 

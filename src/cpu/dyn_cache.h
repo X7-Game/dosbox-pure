@@ -223,7 +223,7 @@ public:
 		if (host_readw(hostmem+addr)==(Bit16u)val) return;
 		host_writew(hostmem+addr,val);
 		// see if there's code where we are writing to
-		if (!*(Bit16u*)&write_map[addr]) {
+		if (!host_readw(&write_map[addr])) {
 			if (active_blocks) return;		// still some blocks in this page
 			active_count--;
 			if (!active_count) Release();	// delay page releasing until active_count is zero
@@ -249,7 +249,7 @@ public:
 		if (host_readd(hostmem+addr)==(Bit32u)val) return;
 		host_writed(hostmem+addr,val);
 		// see if there's code where we are writing to
-		if (!*(Bit32u*)&write_map[addr]) {
+		if (!host_readd(&write_map[addr])) {
 			if (active_blocks) return;		// still some blocks in this page
 			active_count--;
 			if (!active_count) Release();	// delay page releasing until active_count is zero
@@ -302,7 +302,7 @@ public:
 		addr&=4095;
 		if (host_readw(hostmem+addr)==(Bit16u)val) return false;
 		// see if there's code where we are writing to
-		if (!*(Bit16u*)&write_map[addr]) {
+		if (!host_readw(&write_map[addr])) {
 			if (!active_blocks) {
 				// no blocks left in this page, still delay the page releasing a bit
 				active_count--;
@@ -335,7 +335,7 @@ public:
 		addr&=4095;
 		if (host_readd(hostmem+addr)==(Bit32u)val) return false;
 		// see if there's code where we are writing to
-		if (!*(Bit32u*)&write_map[addr]) {
+		if (!host_readd(&write_map[addr])) {
 			if (!active_blocks) {
 				// no blocks left in this page, still delay the page releasing a bit
 				active_count--;
@@ -626,7 +626,7 @@ static INLINE void cache_addw(Bit16u val,const Bit8u *pos) {
 	Bit16u* rwPos = (Bit16u*)((intptr_t)pos - (intptr_t)jit_rx_addr + (intptr_t)jit_rw_addr);
 	*rwPos=val;
 #else
-	*(Bit16u*)pos=val;
+	((Bit8u*)pos)[0]=(Bit8u)(val); ((Bit8u*)pos)[1]=(Bit8u)((val)>>8);
 #endif
 }
 static INLINE void cache_addw(Bit16u val) {
@@ -641,7 +641,7 @@ static INLINE void cache_addd(Bit32u val,const Bit8u *pos) {
 	Bit32u* rwPos = (Bit32u*)((intptr_t)pos - (intptr_t)jit_rx_addr + (intptr_t)jit_rw_addr);
 	*rwPos=val;
 #else
-	*(Bit32u*)pos=val;
+	((Bit8u*)pos)[0]=(Bit8u)(val); ((Bit8u*)pos)[1]=(Bit8u)((val)>>8); ((Bit8u*)pos)[2]=(Bit8u)((val)>>16); ((Bit8u*)pos)[3]=(Bit8u)((val)>>24);
 #endif
 }
 static INLINE void cache_addd(Bit32u val) {
@@ -656,7 +656,7 @@ static INLINE void cache_addq(Bit64u val,const Bit8u *pos) {
 	Bit64u* rwPos = (Bit64u*)((intptr_t)pos - (intptr_t)jit_rx_addr + (intptr_t)jit_rw_addr);
 	*rwPos=val;
 #else
-	*(Bit64u*)pos=val;
+	((Bit8u*)pos)[0]=(Bit8u)(val); ((Bit8u*)pos)[1]=(Bit8u)((val)>>8); ((Bit8u*)pos)[2]=(Bit8u)((val)>>16); ((Bit8u*)pos)[3]=(Bit8u)((val)>>24); ((Bit8u*)pos)[4]=(Bit8u)((val)>>32); ((Bit8u*)pos)[5]=(Bit8u)((val)>>40); ((Bit8u*)pos)[6]=(Bit8u)((val)>>48); ((Bit8u*)pos)[7]=(Bit8u)((val)>>56);
 #endif
 }
 static INLINE void cache_addq(Bit64u val) {
@@ -722,6 +722,12 @@ static void cache_init(bool enable) {
 #elif defined(WIIU)
 			cache_code_start_ptr=(Bit8u*)WUP_RWX_MEM_BASE;
 			//memset(cache_code_start_ptr, 0, (WUP_RWX_MEM_END - WUP_RWX_MEM_BASE));
+#elif defined(__linux__)
+			// page-aligned executable memory straight from the kernel: malloc heap
+			// memory may not be executable and mprotect on heap pages is fragile
+			// when the page size is larger than PAGESIZE_TEMP.
+			cache_code_start_ptr=(Bit8u*)mmap(NULL,CACHE_TOTAL+CACHE_MAXSIZE+PAGESIZE_TEMP-1+PAGESIZE_TEMP,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
+			if (cache_code_start_ptr==MAP_FAILED) cache_code_start_ptr=NULL;
 #else
 			cache_code_start_ptr=(Bit8u*)malloc(CACHE_TOTAL+CACHE_MAXSIZE+PAGESIZE_TEMP-1+PAGESIZE_TEMP);
 #endif
@@ -760,6 +766,10 @@ static void cache_init(bool enable) {
 		core_dynrec.runcode=(BlockReturn (*)(const Bit8u*))cache.pos;
 //		link_blocks[1].cache.start=cache.pos;
 		dyn_run_code();
+		// flush the link-block stubs and the runcode thunk into the i-cache
+		// (74K has non-coherent I/D caches; cache_block_closing is not yet
+		// declared at this point in the include order)
+		__builtin___clear_cache((char*)cache_code_link_blocks,(char*)cache.pos);
 #endif
 #else
 		core_dynrec.runcode=(BlockReturn (*)(const Bit8u*))cache.pos;
@@ -822,6 +832,8 @@ static void cache_close(void) {
 		sceKernelFreeMemBlock(sceBlock);
 		sceBlock = 0;
 #elif defined(WIIU)
+#elif defined(__linux__)
+		munmap(cache_code_start_ptr,CACHE_TOTAL+CACHE_MAXSIZE+PAGESIZE_TEMP-1+PAGESIZE_TEMP);
 #else
 		free(cache_code_start_ptr);
 #endif
