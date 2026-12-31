@@ -932,8 +932,10 @@ static retro_core_option_v2_definition option_defs[DBP_Option::_OPTIONS_TOTAL] =
 			{ "normal", "Normal (interpreter)" },
 			{ "simple", "Simple (interpreter optimized for old real-mode games)" },
 		},
-		#if defined(C_DYNAMIC_X86) || defined(C_DYNREC)
+		#if defined(C_DYNAMIC_X86)
 		"auto"
+		#elif defined(C_DYNREC)
+		"dynamic"
 		#else
 		"simple"
 		#endif
